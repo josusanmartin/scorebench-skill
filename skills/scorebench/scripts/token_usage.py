@@ -14,6 +14,7 @@ from typing import Any
 from openrouter_gaps import ACK_FILE, PARTIAL_SOURCE, digest, load_ack
 from openrouter_generations import generation_usage
 from grok_pricing import inference_cost, load_pricing
+from antigravity_usage import stream_usage as antigravity_stream_usage
 
 
 # No built-in default: any fixed value is either relative (and silently follows
@@ -785,6 +786,26 @@ def grok_jsonl_snapshot(
                                            COST_DECIMAL_PLACES)) if pricing is not None else aggregate
 
 
+def antigravity_jsonl_snapshot(path: Path, *, brain_root: Path | None = None) -> UsageSnapshot:
+    """Usage from an Antigravity CLI stream-json log the supervisor captured.
+
+    Counters are disjoint: input excludes cache reads, and output includes
+    thinking. The server prices them; Antigravity reports no dollar cost.
+    """
+    try:
+        usage = antigravity_stream_usage(path, brain_root=brain_root)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(str(exc)) from None
+    return UsageSnapshot(
+        total_tokens=usage.input_tokens + usage.output_tokens,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cache_creation_tokens=0,
+        cache_read_tokens=usage.cache_read_tokens,
+        reasoning_output_tokens=usage.thinking_tokens,
+    )
+
+
 def usage_cost(usage: dict[str, Any]) -> float | None:
     value = usage.get("cost")
     if isinstance(value, bool):
@@ -959,10 +980,12 @@ def openrouter_jsonl_snapshot(path: Path, *, accepted_gaps: dict | None = None) 
 def read_snapshot(
     args: argparse.Namespace, *, accounting_version: int = ACCOUNTING_VERSION
 ) -> UsageSnapshot:
-    jsonl_sources = [args.codex_jsonl, args.claude_jsonl, args.grok_jsonl, args.openrouter_jsonl]
+    jsonl_sources = [args.codex_jsonl, args.claude_jsonl, args.grok_jsonl, args.antigravity_jsonl,
+                     args.openrouter_jsonl]
     if sum(bool(source) for source in jsonl_sources) > 1:
         raise SystemExit(
-            "provide only one of --codex-jsonl, --claude-jsonl, --grok-jsonl, or --openrouter-jsonl"
+            "provide only one of --codex-jsonl, --claude-jsonl, --grok-jsonl, --antigravity-jsonl, "
+            "or --openrouter-jsonl"
         )
     if args.grok_log and not args.grok_jsonl:
         raise SystemExit("--grok-log requires --grok-jsonl")
@@ -992,9 +1015,11 @@ def read_snapshot(
             unified_log_path=Path(args.grok_log) if args.grok_log else None,
             pricing=load_pricing(args.grok_pricing) if args.grok_pricing else None,
         )
+    if args.antigravity_jsonl:
+        return antigravity_jsonl_snapshot(Path(args.antigravity_jsonl))
     if args.total_tokens is None:
         raise SystemExit(
-            "provide --total-tokens, --codex-jsonl, --claude-jsonl, or --grok-jsonl"
+            "provide --total-tokens, --codex-jsonl, --claude-jsonl, --grok-jsonl, or --antigravity-jsonl"
         )
     if args.total_tokens < 0:
         raise SystemExit("--total-tokens cannot be negative")
@@ -1014,6 +1039,8 @@ def tokens_source_from_args(args: argparse.Namespace) -> str | None:
         return "claude_code_jsonl"
     if args.grok_jsonl:
         return "grok_session_jsonl"
+    if args.antigravity_jsonl:
+        return "antigravity_stream_jsonl"
     if args.openrouter_jsonl:
         return "openrouter_usage"
     return None
@@ -1021,7 +1048,8 @@ def tokens_source_from_args(args: argparse.Namespace) -> str | None:
 
 def source_binding_from_args(args: argparse.Namespace) -> dict[str, Any] | None:
     paths: list[tuple[str, str]] = []
-    for name in ("codex_jsonl", "claude_jsonl", "grok_jsonl", "grok_log", "openrouter_jsonl", "claude_results"):
+    for name in ("codex_jsonl", "claude_jsonl", "grok_jsonl", "grok_log", "antigravity_jsonl",
+                 "openrouter_jsonl", "claude_results"):
         raw = getattr(args, name, None)
         if raw:
             paths.append((name, str(Path(raw).expanduser().resolve())))
@@ -1037,6 +1065,8 @@ def usage_source_for(tokens_source: str) -> str:
         return "claude_code"
     if tokens_source.startswith("grok_"):
         return "grok_build"
+    if tokens_source.startswith("antigravity_"):
+        return "antigravity_cli"
     if tokens_source.startswith("openrouter"):
         return "openrouter"
     if tokens_source in {"provider_usage", "api_meter"}:
@@ -1194,7 +1224,7 @@ def current_run_usage(
         ("input_tokens", "output_tokens", "cache_creation_tokens")
         if args.claude_jsonl
         else ("input_tokens", "output_tokens", "cache_read_tokens")
-        if args.grok_jsonl
+        if args.grok_jsonl or args.antigravity_jsonl
         else ("input_tokens", "output_tokens")
         if args.codex_jsonl
         else ()
@@ -1371,6 +1401,8 @@ def add_total_args(parser: argparse.ArgumentParser, *, allow_empty: bool = False
     parser.add_argument("--grok-log", help="Grok unified.jsonl override; normally discovered from --grok-jsonl")
     parser.add_argument("--grok-pricing", default=os.environ.get("SCOREBENCH_GROK_PRICING", ""),
                         help="pinned server model-pricing JSON for per-request Grok cost")
+    parser.add_argument("--antigravity-jsonl",
+                        help="supervisor-captured Antigravity CLI --output-format stream-json log to parse")
     parser.add_argument(
         "--openrouter-jsonl",
         default=DEFAULT_OPENROUTER_LOG,
@@ -1379,7 +1411,7 @@ def add_total_args(parser: argparse.ArgumentParser, *, allow_empty: bool = False
             f"defaults to ${OPENROUTER_LOG_ENV_VAR} and carries exact tokens and USD cost"
         ),
     )
-    parser.add_argument("--source", help="usage source, for example codex_goal, codex_exec_jsonl, claude_code_jsonl, grok_session_jsonl, openrouter_usage, provider_usage")
+    parser.add_argument("--source", help="usage source, for example codex_goal, codex_exec_jsonl, claude_code_jsonl, grok_session_jsonl, antigravity_stream_jsonl, openrouter_usage, provider_usage")
     parser.add_argument("--confidence", choices=["exact", "parsed", "estimated"])
     if allow_empty:
         parser.add_argument(

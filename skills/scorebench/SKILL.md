@@ -49,6 +49,9 @@ test -f "$HOME/.claude/skills/scorebench/SKILL.md"
 
 # Grok
 test -f "$HOME/.grok/skills/scorebench/SKILL.md"
+
+# Antigravity CLI
+test -f "$HOME/.agents/skills/scorebench/SKILL.md"
 ```
 
 If absent, install `skills/scorebench` from
@@ -72,16 +75,17 @@ Apply these hard gates to every worker:
    session or `--event resume` for a resumed session before optimization and
    before the first submission. For Codex and Claude Code, register the bundled
    passive timing observer once; it runs outside the model loop and consumes no
-   model tokens. Grok Build is not supported by timing v2 yet: do not register
-   the observer for Grok, and retain accurate v1 activity pings instead. Timing
+   model tokens. Grok Build and Antigravity CLI are not supported by timing v2
+   yet: do not register the observer for them, and retain accurate v1 activity
+   pings instead. Timing
    v2 is shadow-only, so keep the existing v1 activity pings until migration.
    Use the host-side watcher for long autonomous runs instead of asking the
    model to self-report on a timer; never emit activity while idle or complete.
 5. For Codex and Claude Code, record the trace source and byte offset
    immediately after that trusted ping. Do all sanitization, compression, and upload
    after final usage and the finish ping; never include private reasoning or
-   secrets. Grok trace normalization is not supported yet: do not run the trace
-   helper for Grok.
+   secrets. Grok and Antigravity trace normalization is not supported yet: do
+   not run the trace helper for them.
 6. Every submission requires an exact, run-relative token total. Establish one
    run-scoped source and use the token helper so provider JSONL is deduplicated
    and normalized. Working tokens exclude cached-input reads; the separate
@@ -89,7 +93,8 @@ Apply these hard gates to every worker:
    every submission and finish with `scorebench run usage`. Grok workers must
    bind the active session through `updates.jsonl` and let the helper read its
    exact unified inference log; Grok's aggregate `totalTokens` includes cached
-   reads and is not a valid Scorebench working-token total.
+   reads and is not a valid Scorebench working-token total. Antigravity CLI
+   usage comes only from its stream-json capture (`--antigravity-jsonl`).
    Never guess a token split or model cost. If the coding harness is configured
    for OpenRouter, it must be started through `scripts/openrouter_run.py`; that
    launcher detects the configured route, captures OpenRouter's response-level
@@ -162,7 +167,8 @@ Keep model, coding harness, effort, autonomy, prompt, skills, GPU, strategy,
 and notes aligned with the actual runtime and experimental condition. The
 coding harness is the agent interface that ran the model, not the model
 provider: normally Claude uses `Claude Code`, GPT/OpenAI uses `Codex`, DeepSeek
-uses `Deep Code`, Grok uses `Grok Build`, Kimi (including model ID `k3`) uses
+uses `Deep Code`, Grok uses `Grok Build`, Gemini 4 models run in Antigravity
+CLI use `Antigravity CLI`, Kimi (including model ID `k3`) uses
 `Kimi Code`, GLM uses `ZCode`, and other models use their actual native coding
 harness. Record `Codex` for a Claude model run
 inside Codex, such as the historical `claude-codex-*` runs.
