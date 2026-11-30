@@ -295,6 +295,17 @@ class StorageAndUploadTests(unittest.TestCase):
             ):
                 OBSERVER.register(args)
 
+    def test_auto_discovery_refuses_cross_provider_source_for_antigravity(self):
+        with mock.patch.dict(
+            os.environ,
+            {"ANTIGRAVITY_STREAM_JSONL": str(self.root / "coding-harness.jsonl")},
+            clear=False,
+        ):
+            with self.assertRaisesRegex(
+                OBSERVER.ObserverError, "Antigravity CLI timing observation is not supported"
+            ):
+                OBSERVER.discover_source("auto", self.root)
+
     def test_oversized_record_is_discarded_as_one_line_and_clears_open_lease(self):
         source = self.root / "oversized.jsonl"
         events = [

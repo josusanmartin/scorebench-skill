@@ -209,10 +209,20 @@ def recent_jsonl(root: Path) -> list[Path]:
     )
 
 
+def unsupported_harness() -> str | None:
+    """A harness whose sessions timing v2 cannot observe, from the worker's environment."""
+    if os.environ.get("GROK_SESSION_JSONL"):
+        return "Grok"
+    if os.environ.get("ANTIGRAVITY_STREAM_JSONL"):
+        return "Antigravity CLI"
+    return None
+
+
 def discover_source(provider: str, cwd: Path) -> tuple[str, Path]:
-    if provider == "auto" and os.environ.get("GROK_SESSION_JSONL"):
+    harness = unsupported_harness() if provider == "auto" else None
+    if harness:
         raise ObserverError(
-            "Grok timing observation is not supported; refusing to auto-discover "
+            f"{harness} timing observation is not supported; refusing to auto-discover "
             "a Codex or Claude transcript from this workspace"
         )
     candidates: list[tuple[str, Path]] = []
@@ -937,9 +947,10 @@ def ensure_daemon() -> int:
 
 def register(args: argparse.Namespace) -> dict[str, Any]:
     cwd = Path(args.cwd or Path.cwd()).expanduser().resolve()
-    if args.provider == "auto" and os.environ.get("GROK_SESSION_JSONL"):
+    harness = unsupported_harness() if args.provider == "auto" else None
+    if harness:
         raise ObserverError(
-            "Grok timing observation is not supported; refusing to auto-discover "
+            f"{harness} timing observation is not supported; refusing to auto-discover "
             "a Codex or Claude transcript from this workspace"
         )
     scorebench_url, token = credentials(cwd, args.url or "", args.token or "")

@@ -539,3 +539,17 @@ Scorebench hardcodes a dated public API price table on the server. The skill
 never guesses a price or computes invoice spend locally. Dashboard values with
 incomplete historical usage are marked as estimates; see
 <https://scorebench.dev/ui/docs/cost-accounting/>.
+
+## Antigravity CLI
+
+Antigravity CLI (`agy`) runs Gemini 4 models. Its exact usage is in the headless
+`--output-format stream-json` stream: each finished (`DONE`) step that called a
+model carries `usage` with `input_tokens` (cache reads excluded),
+`cache_read_tokens`, `output_tokens` (thinking included) and `thinking_tokens`.
+Container workers capture that stream themselves and expose it as
+`$ANTIGRAVITY_STREAM_JSONL`; pass it to the helper with `--antigravity-jsonl`.
+The helper counts each (conversation, step) once, keeps one conversation per
+stream (resume with `--conversation <id>`, which continues the step numbers),
+reads subagents from the stream or their `brain/<id>` transcripts, and never
+reports less than the largest cumulative `result` usage. Antigravity reports no
+dollar cost; ScoreBench prices the disjoint counters at the model's list rates.
